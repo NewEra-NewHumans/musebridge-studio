@@ -1,0 +1,14 @@
+.venv/
+.venv-build/
+node_modules/
+frontend/dist/
+dist/
+build/work/
+__pycache__/
+*.pyc
+.pytest_cache/
+upstream/
+audit-notes/
+*.db
+INITIAL_ADMIN_KEY.txt
+master.key*

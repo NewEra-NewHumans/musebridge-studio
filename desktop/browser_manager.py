@@ -1,0 +1,101 @@
+"""浏览器进程管理：只管理本程序创建的实例，绝不误杀用户自己的 Chrome/Edge。
+
+- 每个实例独立 CDP 端口（自动分配空闲端口，禁止共用）与独立 Profile 目录。
+- 注册表记录 PID/Profile/CDP 端口；停止时先核对进程命令行包含该 Profile 路径，
+  核对不上绝不杀（防 PID 复用误杀）。
+"""
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+from supervisor import find_free_port
+
+
+class BrowserManager:
+    def __init__(self, data_dir: Path):
+        self.data_dir = Path(data_dir)
+        self.registry_path = self.data_dir / "browser-instances.json"
+        self.instances: dict[str, dict] = {}
+        if self.registry_path.exists():
+            try:
+                self.instances = json.loads(self.registry_path.read_text())
+            except Exception:
+                self.instances = {}
+
+    def _save(self):
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.registry_path.write_text(json.dumps(self.instances, ensure_ascii=False))
+
+    def allocate(self, instance_id: str) -> dict:
+        """为实例分配唯一 CDP 端口与 Profile；已分配则返回原分配（不共用）。"""
+        used_ports = {v["cdp_port"] for k, v in self.instances.items() if k != instance_id}
+        if instance_id in self.instances:
+            return self.instances[instance_id]
+        port = find_free_port("127.0.0.1", 19222)
+        while port in used_ports:
+            port = find_free_port("127.0.0.1", port + 1)
+        profile = self.data_dir / "browser-profiles" / instance_id
+        profile.mkdir(parents=True, exist_ok=True)
+        entry = {"cdp_port": port, "profile": str(profile), "pid": None}
+        self.instances[instance_id] = entry
+        self._save()
+        return entry
+
+    def launch(self, instance_id: str, executable: str, extra_args: list[str] | None = None) -> dict:
+        entry = self.allocate(instance_id)
+        args = [executable,
+                f"--remote-debugging-port={entry['cdp_port']}",
+                "--remote-debugging-address=127.0.0.1",
+                f"--user-data-dir={entry['profile']}",
+                "--no-first-run"] + (extra_args or [])
+        proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        entry["pid"] = proc.pid
+        self._save()
+        return entry
+
+    @staticmethod
+    def _cmdline(pid: int) -> str:
+        if sys.platform == "win32":
+            try:
+                out = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command",
+                     f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine"],
+                    capture_output=True, text=True, timeout=10)
+                return out.stdout or ""
+            except Exception:
+                return ""
+        try:
+            return Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(
+                "utf-8", "ignore")
+        except Exception:
+            return ""
+
+    def stop(self, instance_id: str) -> bool:
+        """只停本程序创建且命令行核对通过的实例。"""
+        entry = self.instances.get(instance_id)
+        if not entry or not entry.get("pid"):
+            return False
+        pid = int(entry["pid"])
+        cmdline = self._cmdline(pid)
+        if entry["profile"] not in cmdline:
+            return False  # 核对不上，可能是用户自己的浏览器或 PID 已复用，绝不杀
+        try:
+            if sys.platform == "win32":
+                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                               capture_output=True, timeout=15)
+            else:
+                os.kill(pid, signal.SIGTERM)
+        except Exception:
+            return False
+        entry["pid"] = None
+        self._save()
+        return True
+
+    def stop_all(self):
+        for instance_id in list(self.instances):
+            self.stop(instance_id)

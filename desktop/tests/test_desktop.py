@@ -1,0 +1,78 @@
+"""桌面层逻辑测试（Linux 可跑部分）：端口/单实例/浏览器管理/升级校验。"""
+import hashlib
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+from browser_manager import BrowserManager
+from supervisor import SingleInstanceLock, find_free_port, port_in_use
+from updater import download_and_verify, is_newer, parse_version
+
+
+def test_port_conflict_detection(tmp_path):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        taken = sock.getsockname()[1]
+        assert port_in_use("127.0.0.1", taken)
+        free = find_free_port("127.0.0.1", taken)
+        assert free != taken and not port_in_use("127.0.0.1", free)
+
+
+def test_single_instance_lock(tmp_path):
+    lock = SingleInstanceLock(tmp_path / "instance.lock")
+    assert lock.acquire()
+    # 同进程再次 acquire 允许（同 PID），模拟另一实例用存活 PID
+    import json, os
+    (tmp_path / "instance.lock").write_text(json.dumps({"pid": os.getpid()}))
+    lock2 = SingleInstanceLock(tmp_path / "instance.lock")
+    assert lock2.acquire()  # 同 PID 视为自己
+    lock2.release()
+    assert not (tmp_path / "instance.lock").exists()
+
+
+def test_browser_manager_unique_ports_profiles_and_safe_stop(tmp_path):
+    manager = BrowserManager(tmp_path)
+    a = manager.allocate("account-a")
+    b = manager.allocate("account-b")
+    assert a["cdp_port"] != b["cdp_port"]
+    assert a["profile"] != b["profile"]
+    assert manager.allocate("account-a")["cdp_port"] == a["cdp_port"]
+
+    # 启动一个带 Profile 参数的假浏览器进程，stop 应能停它
+    proc = subprocess.Popen([sys.executable, "-c",
+                             "import time; time.sleep(30)",
+                             f"--user-data-dir={a['profile']}"])
+    manager.instances["account-a"]["pid"] = proc.pid
+    manager._save()
+    assert manager.stop("account-a") is True
+    proc.wait(timeout=5)
+
+    # 用户自己的进程（命令行不含 Profile）绝不误杀
+    user_proc = subprocess.Popen([sys.executable, "-c",
+                                  "import time; time.sleep(30)"])
+    manager.instances["account-b"]["pid"] = user_proc.pid
+    manager._save()
+    assert manager.stop("account-b") is False
+    assert user_proc.poll() is None
+    user_proc.terminate()
+    user_proc.wait(timeout=5)
+
+
+def test_updater_version_and_sha(tmp_path):
+    assert parse_version("v0.6.0") == (0, 6, 0)
+    assert is_newer("0.7.0", "0.6.0")
+    assert not is_newer("0.6.0", "0.6.0")
+    payload = tmp_path / "setup.exe"
+    payload.write_bytes(b"fake-installer")
+    digest = hashlib.sha256(b"fake-installer").hexdigest()
+    dest = download_and_verify(payload.as_uri(), digest, tmp_path / "dl" / "setup.exe")
+    assert dest.read_bytes() == b"fake-installer"
+    try:
+        download_and_verify(payload.as_uri(), "0" * 64, tmp_path / "dl" / "bad.exe")
+        raise AssertionError("sha mismatch must raise")
+    except ValueError:
+        assert not (tmp_path / "dl" / "bad.exe").exists()

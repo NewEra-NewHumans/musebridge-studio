@@ -1,0 +1,5 @@
+# 桌面层依赖（Windows 构建机安装；后端依赖见 ../backend/requirements.txt）
+pywebview==5.3.2
+pystray==0.19.5
+Pillow==11.1.0
+pyinstaller==6.12.0
