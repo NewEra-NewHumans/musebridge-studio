@@ -15,9 +15,13 @@ from pathlib import Path
 
 
 def port_in_use(host: str, port: int) -> bool:
+    # 用 bind 探测：Windows 上 connect_ex 对仅 listen 未 accept 的端口不可靠
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.5)
-        return sock.connect_ex((host, port)) == 0
+        try:
+            sock.bind((host, port))
+        except OSError:
+            return True
+        return False
 
 
 def find_free_port(host: str, preferred: int, tries: int = 50) -> int:
