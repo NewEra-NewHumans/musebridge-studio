@@ -11,6 +11,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from supervisor import find_free_port
@@ -53,7 +54,16 @@ class BrowserManager:
                 "--remote-debugging-address=127.0.0.1",
                 f"--user-data-dir={entry['profile']}",
                 "--no-first-run"] + (extra_args or [])
-        proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # 隔离进程组：Windows 上与父进程同控制台进程组时，taskkill 杀进程树
+        # 的控制台事件会波及父进程（表现为 KeyboardInterrupt 中断主程序）。
+        kwargs: dict = {}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = (subprocess.CREATE_NEW_PROCESS_GROUP
+                                       | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
+            kwargs["start_new_session"] = True
+        proc = subprocess.Popen(args, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, **kwargs)
         entry["pid"] = proc.pid
         self._save()
         return entry
@@ -81,9 +91,21 @@ class BrowserManager:
         if not entry or not entry.get("pid"):
             return False
         pid = int(entry["pid"])
-        cmdline = self._cmdline(pid)
-        if entry["profile"] not in cmdline:
-            return False  # 核对不上，可能是用户自己的浏览器或 PID 已复用，绝不杀
+        # 刚启动的进程命令行可能还没可见，短暂重试再判定，避免误拒自己启动的实例。
+        # Windows 路径大小写不敏感，比较时统一小写。
+        profile = entry["profile"]
+        deadline = time.monotonic() + 2.0
+        while True:
+            cmdline = self._cmdline(pid)
+            if sys.platform == "win32":
+                matched = profile.lower() in cmdline.lower()
+            else:
+                matched = profile in cmdline
+            if matched:
+                break
+            if time.monotonic() >= deadline:
+                return False  # 核对不上，可能是用户自己的浏览器或 PID 已复用，绝不杀
+            time.sleep(0.2)
         try:
             if sys.platform == "win32":
                 subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],

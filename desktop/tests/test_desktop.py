@@ -12,6 +12,18 @@ from supervisor import SingleInstanceLock, find_free_port, port_in_use
 from updater import download_and_verify, is_newer, parse_version
 
 
+def _spawn_sleep(extra_args=()):
+    """假浏览器进程：与 BrowserManager.launch 一样隔离进程组，
+    否则 Windows 上 taskkill 杀进程树的控制台事件会中断 pytest 本身。"""
+    kwargs = {}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    return subprocess.Popen([sys.executable, "-c",
+                             "import time; time.sleep(30)", *extra_args], **kwargs)
+
+
 def test_port_conflict_detection(tmp_path):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -43,17 +55,14 @@ def test_browser_manager_unique_ports_profiles_and_safe_stop(tmp_path):
     assert manager.allocate("account-a")["cdp_port"] == a["cdp_port"]
 
     # 启动一个带 Profile 参数的假浏览器进程，stop 应能停它
-    proc = subprocess.Popen([sys.executable, "-c",
-                             "import time; time.sleep(30)",
-                             f"--user-data-dir={a['profile']}"])
+    proc = _spawn_sleep([f"--user-data-dir={a['profile']}"])
     manager.instances["account-a"]["pid"] = proc.pid
     manager._save()
     assert manager.stop("account-a") is True
     proc.wait(timeout=5)
 
     # 用户自己的进程（命令行不含 Profile）绝不误杀
-    user_proc = subprocess.Popen([sys.executable, "-c",
-                                  "import time; time.sleep(30)"])
+    user_proc = _spawn_sleep()
     manager.instances["account-b"]["pid"] = user_proc.pid
     manager._save()
     assert manager.stop("account-b") is False
