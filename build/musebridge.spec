@@ -14,8 +14,9 @@ a = Analysis(
         # Alembic 迁移
         (os.path.join(ROOT, "backend", "migrations"), "migrations"),
         (os.path.join(ROOT, "backend", "alembic.ini"), "."),
-        # MIT 许可证（保留原项目许可证要求）
-        (os.path.join(ROOT, "upstream", "LICENSE"), "."),
+        # MIT 许可证（保留原项目许可证要求；用仓库内 engine_pkg 的副本，
+        # upstream/ 不入仓库，CI 干净检出时不存在）
+        (os.path.join(ROOT, "backend", "app", "engine_pkg", "LICENSE"), "."),
     ],
     hiddenimports=[
         "app.main", "app.config", "app.db", "app.models", "app.security", "app.services",

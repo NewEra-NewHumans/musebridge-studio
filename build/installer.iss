@@ -23,7 +23,8 @@ UninstallDisplayName={#AppName}
 CloseApplications=yes
 
 [Languages]
-Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+; 官方 Inno Setup 不自带 ChineseSimplified.isl（属非官方翻译），CI 上引用会
+; 编译失败；安装向导暂用英文，软件界面本身仍是简体中文默认。
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]

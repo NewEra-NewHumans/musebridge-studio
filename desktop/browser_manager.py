@@ -88,14 +88,33 @@ class BrowserManager:
         except Exception:
             pass
         try:
-            out = subprocess.run(["ps", "-o", "command=", "-p", str(pid)],
+            # -ww 不限宽，避免 macOS ps 截断长命令行把 Profile 路径切掉
+            out = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)],
                                  capture_output=True, text=True, timeout=10)
             return out.stdout or ""
         except Exception:
             return ""
 
     def stop(self, instance_id: str) -> bool:
-        """只停本程序创建且命令行核对通过的实例。"""
+        """只停本程序创建且命令行核对通过的实例。
+
+        Windows 上整个核对+停止过程屏蔽 SIGINT：杀浏览器进程树时可能有
+        控制台 Ctrl-C 事件波及本进程，不屏蔽会把主程序/测试打断成
+        KeyboardInterrupt（CI 实测）。
+        """
+        if sys.platform != "win32":
+            return self._stop_inner(instance_id)
+        try:
+            old_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        except (ValueError, OSError):
+            old_handler = None  # 非主线程无法改信号处理
+        try:
+            return self._stop_inner(instance_id)
+        finally:
+            if old_handler is not None:
+                signal.signal(signal.SIGINT, old_handler)
+
+    def _stop_inner(self, instance_id: str) -> bool:
         entry = self.instances.get(instance_id)
         if not entry or not entry.get("pid"):
             return False
