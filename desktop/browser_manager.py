@@ -105,14 +105,12 @@ class BrowserManager:
         if sys.platform != "win32":
             return self._stop_inner(instance_id)
         try:
-            old_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
         except (ValueError, OSError):
-            old_handler = None  # 非主线程无法改信号处理
-        try:
-            return self._stop_inner(instance_id)
-        finally:
-            if old_handler is not None:
-                signal.signal(signal.SIGINT, old_handler)
+            pass  # 非主线程无法改信号处理
+        # 不恢复旧处理：控制台事件可能延迟送达，恢复后仍会打断主程序；
+        # 托盘桌面程序不需要 Ctrl-C 退出（CI 实测恢复即被 KeyboardInterrupt）。
+        return self._stop_inner(instance_id)
 
     def _stop_inner(self, instance_id: str) -> bool:
         entry = self.instances.get(instance_id)
