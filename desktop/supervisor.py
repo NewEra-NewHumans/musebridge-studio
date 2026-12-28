@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import sys
 import threading
 import time
 import urllib.request
@@ -32,6 +33,36 @@ def find_free_port(host: str, preferred: int, tries: int = 50) -> int:
     raise RuntimeError(f"no free port in {preferred}-{preferred + tries - 1}")
 
 
+def pid_alive(pid: int) -> bool:
+    """进程是否存活。Windows 上不能用 os.kill(pid, 0) 做存活检查：
+    它不是 Unix 的信号 0 探测，而是 TerminateProcess 终止目标进程
+    （或抛 SystemError），会误杀已运行的实例、甚至自己。"""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        # PROCESS_QUERY_LIMITED_INFORMATION
+        handle = kernel32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            # ERROR_ACCESS_DENIED 说明进程存在但无权打开
+            return kernel32.GetLastError() == 5
+        try:
+            exit_code = ctypes.c_ulong(0)
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return False
+            return exit_code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
 class SingleInstanceLock:
     """单实例锁：锁文件记录 PID；已有存活实例则拒绝启动。"""
 
@@ -44,8 +75,7 @@ class SingleInstanceLock:
         if self.lock_path.exists():
             try:
                 pid = int(json.loads(self.lock_path.read_text())["pid"])
-                os.kill(pid, 0)  # 存活检查（Windows 上对本进程外 PID 抛 OSError 即视为不存在）
-                if pid != os.getpid():
+                if pid != os.getpid() and pid_alive(pid):
                     return False
             except Exception:
                 pass  # 锁文件损坏或进程已死，可接管

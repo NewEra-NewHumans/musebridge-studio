@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from browser_manager import BrowserManager
-from supervisor import SingleInstanceLock, find_free_port, port_in_use
+from supervisor import SingleInstanceLock, find_free_port, pid_alive, port_in_use
 from updater import download_and_verify, is_newer, parse_version
 
 
@@ -47,10 +47,19 @@ def test_single_instance_lock(tmp_path):
     assert not (tmp_path / "instance.lock").exists()
 
 
+def test_pid_alive():
+    import os
+    assert pid_alive(os.getpid())
+    proc = _spawn_sleep()
+    assert pid_alive(proc.pid)
+    proc.terminate()
+    proc.wait(timeout=5)
+    assert not pid_alive(proc.pid)
+    assert not pid_alive(0)
+    assert not pid_alive(-1)
+
+
 def test_browser_manager_unique_ports_profiles_and_safe_stop(tmp_path):
-    if sys.platform == "win32":
-        import signal
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
     manager = BrowserManager(tmp_path)
     a = manager.allocate("account-a")
     b = manager.allocate("account-b")

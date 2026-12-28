@@ -104,13 +104,22 @@ class BrowserManager:
         """
         if sys.platform != "win32":
             return self._stop_inner(instance_id)
+        old_handler = None
         try:
-            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            old_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
         except (ValueError, OSError):
             pass  # 非主线程无法改信号处理
-        # 不恢复旧处理：控制台事件可能延迟送达，恢复后仍会打断主程序；
-        # 托盘桌面程序不需要 Ctrl-C 退出（CI 实测恢复即被 KeyboardInterrupt）。
-        return self._stop_inner(instance_id)
+        try:
+            return self._stop_inner(instance_id)
+        finally:
+            # 屏蔽只限 stop 期间：现在用 ctypes TerminateProcess 逐个终止，
+            # 不再产生控制台事件；永久忽略 SIGINT 会让主程序/测试的退出
+            # 行为异常（CI 实测全部测试通过后进程仍以 exit code 1 结束）。
+            if old_handler is not None:
+                try:
+                    signal.signal(signal.SIGINT, old_handler)
+                except (ValueError, OSError):
+                    pass
 
     def _stop_inner(self, instance_id: str) -> bool:
         entry = self.instances.get(instance_id)
