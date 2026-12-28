@@ -2,7 +2,7 @@
 ; 用户数据在 %LOCALAPPDATA%\MuseBridgeStudio，安装/升级/卸载默认不触碰；
 ; 卸载时询问是否同时删除用户数据。安装程序不包含任何 API Key。
 #define AppName "MuseBridge Studio"
-#define AppVersion "0.7.2"
+#define AppVersion "0.7.3"
 #define AppExe "MuseBridge Studio.exe"
 
 [Setup]

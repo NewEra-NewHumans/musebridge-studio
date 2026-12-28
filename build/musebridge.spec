@@ -59,7 +59,7 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleName": "MuseBridge Studio",
             "CFBundleDisplayName": "MuseBridge Studio",
-            "CFBundleShortVersionString": "0.7.2",
+            "CFBundleShortVersionString": "0.7.3",
             "NSHighResolutionCapable": True,
         },
     )
