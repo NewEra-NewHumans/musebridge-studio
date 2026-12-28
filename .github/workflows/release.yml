@@ -35,6 +35,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt -r backend/requirements-dev.txt -r desktop/requirements.txt
           python -c "import pytest,os; os._exit(pytest.main(['backend/tests','desktop/tests','-q']))"
+      - name: Generate icon
+        run: python build/make_icon.py
       - name: PyInstaller build
         run: pyinstaller build/musebridge.spec --noconfirm --distpath dist --workpath build/work
       - name: Windows portable zip
@@ -76,6 +78,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt -r backend/requirements-dev.txt -r desktop/requirements.txt
           python -c "import pytest,os; os._exit(pytest.main(['backend/tests','desktop/tests','-q']))"
+      - name: Generate icon
+        run: python build/make_icon.py
       - name: PyInstaller build (.app)
         run: pyinstaller build/musebridge.spec --noconfirm --distpath dist --workpath build/work
       - name: macOS portable zip and dmg installer
