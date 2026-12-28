@@ -21,8 +21,10 @@ a = Analysis(
         "app.main", "app.config", "app.db", "app.models", "app.security", "app.services",
         "uvicorn.logging", "uvicorn.loops.auto", "uvicorn.protocols.http.auto",
         "uvicorn.protocols.websockets.auto", "uvicorn.lifespan.on",
-        "webview.platforms.edgechromium", "pystray._win32",
-    ],
+    ] + (["webview.platforms.edgechromium", "pystray._win32"]
+         if __import__("sys").platform == "win32"
+         else ["webview.platforms.cocoa", "pystray._darwin"]
+         if __import__("sys").platform == "darwin" else []),
     hookspath=[],
     runtime_hooks=[],
     excludes=[],

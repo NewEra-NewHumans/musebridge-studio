@@ -79,9 +79,18 @@ class BrowserManager:
                 return out.stdout or ""
             except Exception:
                 return ""
+        # Linux 有 /proc；macOS 没有，用 ps 读命令行
         try:
-            return Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(
-                "utf-8", "ignore")
+            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().replace(
+                b"\0", b" ").decode("utf-8", "ignore")
+            if cmdline:
+                return cmdline
+        except Exception:
+            pass
+        try:
+            out = subprocess.run(["ps", "-o", "command=", "-p", str(pid)],
+                                 capture_output=True, text=True, timeout=10)
+            return out.stdout or ""
         except Exception:
             return ""
 
@@ -108,8 +117,39 @@ class BrowserManager:
             time.sleep(0.2)
         try:
             if sys.platform == "win32":
-                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                               capture_output=True, timeout=15)
+                # 不用 taskkill /T：它杀进程树时发出的控制台事件会波及
+                # 同控制台的父进程（表现为 KeyboardInterrupt 中断主程序/
+                # 测试）。改用 PowerShell 枚举子孙进程逐个 Stop-Process，
+                # 并在期间屏蔽 SIGINT 双保险。
+                script = (
+                    f"$root={pid};"
+                    "$all=Get-CimInstance Win32_Process | "
+                    "Select-Object ProcessId,ParentProcessId;"
+                    "$kids=@{};"
+                    "foreach($p in $all){"
+                    "if(-not $kids.ContainsKey([int]$p.ParentProcessId))"
+                    "{$kids[[int]$p.ParentProcessId]=@()};"
+                    "$kids[[int]$p.ParentProcessId]+=[int]$p.ProcessId};"
+                    "$order=@();$queue=@($root);"
+                    "while($queue.Count -gt 0){$cur=$queue[0];"
+                    "if($queue.Count -gt 1){$queue=$queue[1..($queue.Count-1)]}"
+                    "else{$queue=@()};$order+=$cur;"
+                    "if($kids.ContainsKey($cur)){$queue+=$kids[$cur]}};"
+                    "[array]::Reverse($order);"
+                    "foreach($id in $order){"
+                    "Stop-Process -Id $id -Force -ErrorAction SilentlyContinue}"
+                )
+                try:
+                    old_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
+                except (ValueError, OSError):
+                    old_handler = None  # 非主线程无法改信号处理，跳过屏蔽
+                try:
+                    subprocess.run(
+                        ["powershell", "-NoProfile", "-Command", script],
+                        capture_output=True, timeout=30)
+                finally:
+                    if old_handler is not None:
+                        signal.signal(signal.SIGINT, old_handler)
             else:
                 os.kill(pid, signal.SIGTERM)
         except Exception:

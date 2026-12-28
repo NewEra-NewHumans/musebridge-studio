@@ -17,7 +17,8 @@ def _spawn_sleep(extra_args=()):
     否则 Windows 上 taskkill 杀进程树的控制台事件会中断 pytest 本身。"""
     kwargs = {}
     if sys.platform == "win32":
-        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        kwargs["creationflags"] = (subprocess.CREATE_NEW_PROCESS_GROUP
+                                   | getattr(subprocess, "CREATE_NO_WINDOW", 0))
     else:
         kwargs["start_new_session"] = True
     return subprocess.Popen([sys.executable, "-c",
