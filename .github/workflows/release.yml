@@ -48,7 +48,7 @@ jobs:
         run: |
           choco install innosetup -y --no-progress
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" build\installer.iss
-          Copy-Item "dist\installer\MuseBridgeStudio-Setup-0.7.0.exe" "dist\MuseBridgeStudio-${{ inputs.version }}-windows-setup.exe"
+          Copy-Item "dist\installer\MuseBridgeStudio-Setup-*.exe" "dist\MuseBridgeStudio-${{ inputs.version }}-windows-setup.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: windows-packages
