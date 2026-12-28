@@ -48,6 +48,9 @@ def test_single_instance_lock(tmp_path):
 
 
 def test_browser_manager_unique_ports_profiles_and_safe_stop(tmp_path):
+    if sys.platform == "win32":
+        import signal
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
     manager = BrowserManager(tmp_path)
     a = manager.allocate("account-a")
     b = manager.allocate("account-b")

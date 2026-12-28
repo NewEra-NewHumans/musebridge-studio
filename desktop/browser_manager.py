@@ -134,39 +134,36 @@ class BrowserManager:
             time.sleep(0.2)
         try:
             if sys.platform == "win32":
-                # 不用 taskkill /T：它杀进程树时发出的控制台事件会波及
-                # 同控制台的父进程（表现为 KeyboardInterrupt 中断主程序/
-                # 测试）。改用 PowerShell 枚举子孙进程逐个 Stop-Process，
-                # 并在期间屏蔽 SIGINT 双保险。
-                script = (
-                    f"$root={pid};"
-                    "$all=Get-CimInstance Win32_Process | "
-                    "Select-Object ProcessId,ParentProcessId;"
-                    "$kids=@{};"
-                    "foreach($p in $all){"
-                    "if(-not $kids.ContainsKey([int]$p.ParentProcessId))"
-                    "{$kids[[int]$p.ParentProcessId]=@()};"
-                    "$kids[[int]$p.ParentProcessId]+=[int]$p.ProcessId};"
-                    "$order=@();$queue=@($root);"
-                    "while($queue.Count -gt 0){$cur=$queue[0];"
-                    "if($queue.Count -gt 1){$queue=$queue[1..($queue.Count-1)]}"
-                    "else{$queue=@()};$order+=$cur;"
-                    "if($kids.ContainsKey($cur)){$queue+=$kids[$cur]}};"
-                    "[array]::Reverse($order);"
-                    "foreach($id in $order){"
-                    "Stop-Process -Id $id -Force -ErrorAction SilentlyContinue}"
-                )
+                # 用 ctypes TerminateProcess 逐个终止子孙进程：taskkill /
+                # Stop-Process 在 CI 上会产生控制台事件波及父进程
+                # （KeyboardInterrupt 打断主程序/测试，实测多轮）。
+                import ctypes
+                ids = [pid]
                 try:
-                    old_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
-                except (ValueError, OSError):
-                    old_handler = None  # 非主线程无法改信号处理，跳过屏蔽
-                try:
-                    subprocess.run(
-                        ["powershell", "-NoProfile", "-Command", script],
-                        capture_output=True, timeout=30)
-                finally:
-                    if old_handler is not None:
-                        signal.signal(signal.SIGINT, old_handler)
+                    out = subprocess.run(
+                        ["powershell", "-NoProfile", "-Command",
+                         "Get-CimInstance Win32_Process | "
+                         "ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"],
+                        capture_output=True, text=True, timeout=30)
+                    kids = {}
+                    for line in out.stdout.splitlines():
+                        parts = line.split()
+                        if len(parts) == 2 and parts[0].isdigit():
+                            kids.setdefault(int(parts[1]), []).append(int(parts[0]))
+                    queue = [pid]
+                    while queue:
+                        cur = queue.pop()
+                        for child in kids.get(cur, []):
+                            ids.append(child)
+                            queue.append(child)
+                except Exception:
+                    pass
+                kernel32 = ctypes.windll.kernel32
+                for target in reversed(ids):
+                    handle = kernel32.OpenProcess(0x0001, False, target)
+                    if handle:
+                        kernel32.TerminateProcess(handle, 0)
+                        kernel32.CloseHandle(handle)
             else:
                 os.kill(pid, signal.SIGTERM)
         except Exception:
