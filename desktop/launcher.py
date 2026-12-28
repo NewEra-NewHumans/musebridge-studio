@@ -223,6 +223,12 @@ if __name__ == "__main__":
         print(f"{APP_NAME} {APP_VERSION}")
         raise SystemExit(0)
     app = DesktopApp(headless=args.headless)
+    if sys.stdout is None or sys.stderr is None:
+        # PyInstaller windowed：stdout/stderr 为 None，logging/uvicorn
+        # 调用 isatty() 会崩，重定向到数据目录日志文件
+        _log = open(app.dd / "launcher.log", "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stdout or _log
+        sys.stderr = sys.stderr or _log
     code = app.run()
     if args.headless and code == 0:
         # 无头模式保持运行直到 Ctrl+C

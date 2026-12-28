@@ -109,7 +109,7 @@ class BackendSupervisor:
         import uvicorn
 
         config = uvicorn.Config(self.app_factory(), host=self.host, port=self.port,
-                                log_level="warning")
+                                log_level="warning", log_config=None, access_log=False)
         self.server = uvicorn.Server(config)
         self.thread = threading.Thread(target=self.server.run, daemon=True,
                                        name="musebridge-backend")
