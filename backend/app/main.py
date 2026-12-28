@@ -247,6 +247,38 @@ def create_app(settings: Settings | None = None, engine_factory=None) -> FastAPI
             raise HTTPException(404, "api key not found")
         return {"revoked": key_id}
 
+    @app.get("/admin/update/check", dependencies=[Depends(require_admin)])
+    def admin_update_check():
+        """查 GitHub 最新 Release（软件内推送更新的检查端）。"""
+        import json as _json
+        import platform as _platform
+        import urllib.request as _rq
+        from . import __version__ as _ver
+        url = "https://api.github.com/repos/NewEra-NewHumans/musebridge-studio/releases/latest"
+        req = _rq.Request(url, headers={"User-Agent": "MuseBridgeStudio",
+                                        "Accept": "application/vnd.github+json"})
+        try:
+            with _rq.urlopen(req, timeout=15) as resp:
+                info = _json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            return {"configured": True, "error": f"检查更新失败：{exc}",
+                    "current_version": _ver}
+        version = (info.get("tag_name") or "").lstrip("v")
+        def _vt(v):
+            return tuple(int("".join(c for c in p if c.isdigit()) or 0)
+                         for p in v.split("."))
+        system = _platform.system()
+        suffix = ("windows-x64-setup.exe" if system == "Windows"
+                  else "macos-arm64.dmg" if system == "Darwin" else "")
+        asset = next((a for a in info.get("assets", [])
+                      if suffix and a["name"].endswith(suffix)), None)
+        return {"configured": True, "current_version": _ver, "version": version,
+                "has_update": bool(version) and _vt(version) > _vt(_ver),
+                "installer_url": (asset or {}).get("browser_download_url", ""),
+                "installer_name": (asset or {}).get("name", ""),
+                "release_url": info.get("html_url", ""),
+                "notes": (info.get("body") or "")[:2000]}
+
     @app.get("/admin/settings", dependencies=[Depends(require_admin)])
     def admin_settings():
         return {"settings": svc.list_settings()}

@@ -1052,6 +1052,7 @@ function SettingsPage({ t, notify, lang, switchLang }: any) {
   const backups = useFetch<any>("/admin/backups");
   const [form, setForm] = useState<Record<string, string>>({});
   const [integrity, setIntegrity] = useState<any>(null);
+  const [update, setUpdate] = useState<any>(null);
   useEffect(() => { if (settings.data) setForm(settings.data.settings); }, [settings.data]);
   const saveKey = async (key: string) => {
     await api(`/admin/settings/${key}`, { method: "PUT",
@@ -1088,6 +1089,22 @@ function SettingsPage({ t, notify, lang, switchLang }: any) {
             <div>version: {status.data.version} · revision: {status.data.revision}</div>
             <div>host: {status.data.host}:{status.data.port} · secret: {status.data.secret_protection}</div>
             <div>integrity: {status.data.integrity.ok ? "ok" : "ERROR"}</div>
+          </div>
+        )}
+      </div>
+      <div className={`${cardCls} max-w-2xl`}>
+        <h3 className="mb-3 font-semibold text-white">软件更新</h3>
+        <button className={btnCls} onClick={async () =>
+          setUpdate(await api("/admin/update/check"))}>检查更新</button>
+        {update && (
+          <div className="mt-3 text-sm text-slate-300 space-y-1">
+            <div>当前版本 {update.current_version} · 最新版本 {update.version || "-"}</div>
+            {update.error && <div className="text-red-400">{update.error}</div>}
+            {update.has_update ? (
+              <div>有新版本，可从托盘菜单「检查更新」一键下载安装，或
+                <a className="text-accent underline ml-1" href={update.installer_url || update.release_url}
+                   target="_blank" rel="noreferrer">下载安装包</a></div>
+            ) : !update.error && <div>已是最新版本</div>}
           </div>
         )}
       </div>

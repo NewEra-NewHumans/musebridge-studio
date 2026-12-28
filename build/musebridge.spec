@@ -17,6 +17,7 @@ a = Analysis(
         # MIT 许可证（保留原项目许可证要求；用仓库内 engine_pkg 的副本，
         # upstream/ 不入仓库，CI 干净检出时不存在）
         (os.path.join(ROOT, "backend", "app", "engine_pkg", "LICENSE"), "."),
+        (os.path.join(ROOT, "build", "icon.png"), "."),
     ],
     hiddenimports=[
         "app.main", "app.config", "app.db", "app.models", "app.security", "app.services",
@@ -54,10 +55,11 @@ if sys.platform == "darwin":
         coll,
         name="MuseBridge Studio.app",
         bundle_identifier="com.newera.musebridgestudio",
+        icon=os.path.join(ROOT, "build", "icon.icns"),
         info_plist={
             "CFBundleName": "MuseBridge Studio",
             "CFBundleDisplayName": "MuseBridge Studio",
-            "CFBundleShortVersionString": "0.7.0",
+            "CFBundleShortVersionString": "0.7.2",
             "NSHighResolutionCapable": True,
         },
     )

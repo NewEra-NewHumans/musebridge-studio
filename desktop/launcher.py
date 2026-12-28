@@ -22,7 +22,7 @@ if _BACKEND.exists():
 
 from browser_manager import BrowserManager
 from supervisor import BackendSupervisor, SingleInstanceLock, find_free_port
-from updater import check_update, download_and_verify, launch_installer
+from updater import check_github_update, check_update, download_and_verify, launch_installer
 from version import APP_NAME, APP_VERSION, DEFAULT_HOST, DEFAULT_PORT
 
 
@@ -126,10 +126,12 @@ class DesktopApp:
 
     def action_check_update(self):
         settings = api_call(self.port, self.dd, "GET", "/admin/settings")["settings"]
-        info = check_update(settings.get("update_url", ""), APP_VERSION)
+        update_url = settings.get("update_url", "")
+        info = (check_update(update_url, APP_VERSION) if update_url
+                else check_github_update(APP_VERSION))
         self.log(f"update check: {info}")
         if info.get("has_update") and info.get("installer_url"):
-            dest = self.dd / "updates" / f"MuseBridgeStudio-Setup-{info['version']}.exe"
+            dest = self.dd / "updates" / (info.get("installer_name") or f"MuseBridgeStudio-Setup-{info['version']}.exe")
             download_and_verify(info["installer_url"], info.get("sha256", ""), dest)
             self.quit()
             launch_installer(dest)

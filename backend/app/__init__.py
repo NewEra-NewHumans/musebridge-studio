@@ -3,4 +3,4 @@
 Based on czg86389-hub/muse2api (MIT). See ../../upstream/LICENSE.
 """
 
-__version__ = "0.7.1"
+__version__ = "0.7.2"

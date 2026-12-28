@@ -57,3 +57,33 @@ def launch_installer(path: Path):
         subprocess.Popen([str(path), "/SILENT"], close_fds=True)
     else:
         raise RuntimeError("installer launch only supported on Windows")
+
+
+GITHUB_REPO = "NewEra-NewHumans/musebridge-studio"
+
+
+def check_github_update(current_version: str, repo: str = GITHUB_REPO) -> dict:
+    """查 GitHub 仓库最新 Release，按平台挑安装包，带 SHA256（digest）。"""
+    url = f"https://api.github.com/repos/{repo}/releases/latest"
+    req = urllib.request.Request(url, headers={"User-Agent": "MuseBridgeStudio",
+                                                "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        info = json.loads(resp.read().decode("utf-8"))
+    version = info.get("tag_name", "").lstrip("v")
+    if sys.platform == "win32":
+        suffix = "windows-x64-setup.exe"
+    elif sys.platform == "darwin":
+        suffix = "macos-arm64.dmg"
+    else:
+        suffix = ""
+    asset = next((a for a in info.get("assets", [])
+                  if suffix and a["name"].endswith(suffix)), None)
+    digest = (asset or {}).get("digest", "") or ""
+    return {"configured": True, "source": "github",
+            "has_update": bool(version) and is_newer(version, current_version),
+            "version": version,
+            "installer_url": (asset or {}).get("browser_download_url", ""),
+            "installer_name": (asset or {}).get("name", ""),
+            "sha256": digest.removeprefix("sha256:"),
+            "notes": (info.get("body") or "")[:2000],
+            "release_url": info.get("html_url", "")}
