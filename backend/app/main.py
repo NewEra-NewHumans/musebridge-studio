@@ -279,6 +279,34 @@ def create_app(settings: Settings | None = None, engine_factory=None) -> FastAPI
                 "release_url": info.get("html_url", ""),
                 "notes": (info.get("body") or "")[:2000]}
 
+    @app.post("/admin/update/apply", dependencies=[Depends(require_admin)])
+    def admin_update_apply():
+        """下载最新安装包并启动安装（Windows 静默安装 / macOS 打开 dmg）。"""
+        import hashlib as _hl
+        import platform as _platform
+        import subprocess as _sp
+        import sys as _sys
+        import urllib.request as _rq
+        info = admin_update_check()
+        if info.get("error"):
+            return info
+        if not info.get("has_update") or not info.get("installer_url"):
+            return {"applied": False, "message": "已是最新版本", **info}
+        dest_dir = settings.data_dir / "updates"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / (info["installer_name"] or "update-installer")
+        with _rq.urlopen(info["installer_url"], timeout=300) as resp, open(dest, "wb") as fh:
+            while chunk := resp.read(1024 * 256):
+                fh.write(chunk)
+        system = _platform.system()
+        if system == "Windows":
+            _sp.Popen([str(dest), "/SILENT"], close_fds=True)
+        elif system == "Darwin":
+            _sp.Popen(["open", str(dest)], close_fds=True)
+        else:
+            return {"applied": False, "message": f"已下载到 {dest}，请手动安装", **info}
+        return {"applied": True, "message": "安装程序已启动，完成后重新打开软件", **info}
+
     @app.get("/admin/settings", dependencies=[Depends(require_admin)])
     def admin_settings():
         return {"settings": svc.list_settings()}

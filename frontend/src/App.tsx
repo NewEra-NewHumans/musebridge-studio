@@ -64,6 +64,14 @@ export default function App() {
   const [authed, setAuthed] = useState(!!getAdminKey());
   const [page, setPage] = useState<Page>("dashboard");
   const [toast, setToast] = useState("");
+  const [updateInfo, setUpdateInfo] = useState<any>(null);
+  const [updating, setUpdating] = useState(false);
+  useEffect(() => {
+    if (!authed) return;
+    api<any>("/admin/update/check").then((r) => {
+      if (r?.has_update) setUpdateInfo(r);
+    }).catch(() => undefined);
+  }, [authed]);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -134,6 +142,32 @@ export default function App() {
         {page === "logs" && <Logs t={t} notify={notify} />}
         {page === "settings" && <SettingsPage t={t} notify={notify} lang={lang} switchLang={switchLang} />}
       </main>
+
+      {updateInfo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-line bg-panel p-6 shadow-2xl">
+            <h3 className="text-lg font-bold text-white">发现新版本 v{updateInfo.version}</h3>
+            <p className="mt-2 text-sm text-slate-400">
+              当前版本 v{updateInfo.current_version}，升级不会覆盖账号、数据库和媒体。
+            </p>
+            {updateInfo.notes && (
+              <pre className="mt-3 max-h-32 overflow-auto whitespace-pre-wrap rounded-xl bg-ink p-3 text-xs text-slate-300">{updateInfo.notes}</pre>
+            )}
+            <div className="mt-5 flex gap-2">
+              <button className={btnCls} disabled={updating} onClick={async () => {
+                setUpdating(true);
+                try {
+                  const r = await api<any>("/admin/update/apply", { method: "POST" });
+                  notify(r.message || "安装程序已启动");
+                  setUpdateInfo(null);
+                } catch (e: any) { notify(String(e?.message || e)); }
+                setUpdating(false);
+              }}>{updating ? "下载中…" : "立即升级"}</button>
+              <button className={ghostCls} onClick={() => setUpdateInfo(null)}>稍后再说</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div className="fixed bottom-6 right-6 z-50 rounded-xl border border-accent/40 bg-panel2 px-4 py-3 text-sm text-green-200 shadow-xl">
